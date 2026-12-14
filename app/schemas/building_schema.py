@@ -22,3 +22,29 @@ class BuildingSetupRequest(BaseModel):
             raise ValueError("This field cannot contain only spaces.")
 
         return value.strip()
+
+class BuildingPaymentDetailsUpdate(BaseModel):
+
+    upi_mobile_number_1: str | None = Field(
+        default=None, max_length=15
+    )
+    upi_account_name_1: str | None = Field(
+        default=None, max_length=150
+    )
+    upi_id_1: str | None = Field(
+        default=None, max_length=100
+    )
+
+    upi_mobile_number_2: str | None = Field(
+        default=None, max_length=15
+    )
+    upi_account_name_2: str | None = Field(
+        default=None, max_length=150
+    )
+    upi_id_2: str | None = Field(
+        default=None, max_length=100
+    )
+
+    whatsapp_group_link: str | None = Field(
+        default=None, max_length=500
+    )

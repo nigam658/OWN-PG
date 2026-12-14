@@ -563,14 +563,14 @@ class MonthlyRentService:
         owner_id: int,
         building_id: int,
         month: int | None = None,
-        year: int | None = None
+        year: int | None = None,
     ):
         # Verify that the selected building belongs to this owner.
         building = (
             db.query(Building)
             .filter(
                 Building.id == building_id,
-                Building.owner_id == owner_id
+                Building.owner_id == owner_id,
             )
             .first()
         )
@@ -578,24 +578,31 @@ class MonthlyRentService:
         if building is None:
             raise HTTPException(
                 status_code=404,
-                detail="Building not found"
+                detail="Building not found",
             )
 
         # Both month and year must be provided together.
         if (month is None) != (year is None):
             raise HTTPException(
                 status_code=400,
-                detail="Both month and year must be provided"
+                detail="Both month and year must be provided",
             )
 
-        # If no month/year is provided, use the current month.
-        today = date.today()
+        # Default to the current month using application IST time.
+        today = now_ist().date()
 
         if month is None and year is None:
             month = today.month
             year = today.year
 
-        # Calculate the selected month's date range.
+        # Validate selected month and year.
+        if not 1 <= month <= 12 or year < 1:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid month or year",
+            )
+
+        # Calculate selected month's date range.
         start_date = date(year, month, 1)
 
         if month == 12:
@@ -603,24 +610,51 @@ class MonthlyRentService:
         else:
             end_date = date(year, month + 1, 1)
 
-        # Fetch individual payments for the selected month.
+        # Fetch actual rent payments for the selected month.
         payments = payment_repository.get_building_payments_for_period(
             db=db,
             owner_id=owner_id,
             building_id=building_id,
             start_date=start_date,
-            end_date=end_date
+            end_date=end_date,
         )
 
-        # Calculate the total collected during the selected month.
-        total_collected = payment_repository.get_total_collected_for_period(
+        # Fetch security deposits using tenant check-in date.
+        security_deposits = (
+            payment_repository
+            .get_building_security_deposits_for_period(
+                db=db,
+                owner_id=owner_id,
+                building_id=building_id,
+                start_date=start_date,
+                end_date=end_date,
+            )
+        )
+
+        # Calculate rent collected.
+        rent_total = payment_repository.get_total_collected_for_period(
             db=db,
             owner_id=owner_id,
             building_id=building_id,
             start_date=start_date,
-            end_date=end_date
+            end_date=end_date,
         )
 
+        rent_total = Decimal(str(rent_total or 0))
+
+        # Calculate security deposits collected.
+        security_deposit_total = sum(
+            (
+                Decimal(str(deposit.amount))
+                for deposit in security_deposits
+            ),
+            Decimal("0"),
+        )
+
+        # Total includes rent and security deposits.
+        total_collected = rent_total + security_deposit_total
+
+        # Create rent transactions.
         transactions = [
             {
                 "payment_id": payment.payment_id,
@@ -628,15 +662,38 @@ class MonthlyRentService:
                 "tenant_name": payment.tenant_name,
                 "amount": payment.amount,
                 "payment_date": payment.payment_date,
+                "transaction_type": "RENT",
             }
             for payment in payments
         ]
+
+        # Add security deposit transactions.
+        for deposit in security_deposits:
+            transactions.append({
+                "payment_id": -deposit.allocation_id,
+                "tenant_id": deposit.tenant_id,
+                "tenant_name": deposit.tenant_name,
+                "amount": deposit.amount,
+                "payment_date": deposit.payment_date,
+                "transaction_type": "SECURITY_DEPOSIT",
+            })
+
+        # Sort rent and deposits together, newest date first.
+        transactions.sort(
+            key=lambda item: (
+                item["payment_date"].date()
+                if hasattr(item["payment_date"], "date")
+                else item["payment_date"]
+            ),
+            reverse=True,
+        )
 
         return {
             "building_id": building_id,
             "month": start_date.strftime("%Y-%m"),
             "total_collected": total_collected,
-            "transactions": transactions
+            "security_deposit_collected": security_deposit_total,
+            "transactions": transactions,
         }
 
     

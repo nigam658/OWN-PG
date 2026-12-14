@@ -180,4 +180,38 @@ class PaymentRepository:
         )
 
 
+
+    def get_building_security_deposits_for_period(
+        self,
+        db: Session,
+        owner_id: int,
+        building_id: int,
+        start_date,
+        end_date,
+    ):
+        return (
+            db.query(
+                BedAllocation.id.label("allocation_id"),
+                BedAllocation.security_deposit.label("amount"),
+                BedAllocation.check_in_date.label("payment_date"),
+                Tenant.id.label("tenant_id"),
+                Tenant.full_name.label("tenant_name"),
+            )
+            .join(Tenant, BedAllocation.tenant_id == Tenant.id)
+            .join(Bed, BedAllocation.bed_id == Bed.id)
+            .join(Room, Bed.room_id == Room.id)
+            .join(Floor, Room.floor_id == Floor.id)
+            .join(Building, Floor.building_id == Building.id)
+            .filter(
+                Building.id == building_id,
+                Building.owner_id == owner_id,
+                BedAllocation.check_in_date >= start_date,
+                BedAllocation.check_in_date < end_date,
+                BedAllocation.security_deposit > 0,
+            )
+            .order_by(BedAllocation.check_in_date.desc())
+            .all()
+        )
+
+
 payment_repository = PaymentRepository()

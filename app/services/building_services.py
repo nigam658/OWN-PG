@@ -31,7 +31,15 @@ class BuildingService:
                 "total_rooms": total_rooms,
                 "total_beds": total_beds,
                 "occupied_beds": occupied_beds,
-                "available_beds": total_beds - occupied_beds
+                "available_beds": total_beds - occupied_beds,
+                "upi_mobile_number_1": building.upi_mobile_number_1,
+                "upi_account_name_1": building.upi_account_name_1,
+                "upi_id_1": building.upi_id_1,
+
+                "upi_mobile_number_2": building.upi_mobile_number_2,
+                "upi_account_name_2": building.upi_account_name_2,
+                "upi_id_2": building.upi_id_2,
+                "whatsapp_group_link": building.whatsapp_group_link
             }
 
 
@@ -141,5 +149,42 @@ class BuildingService:
             db.rollback()
 
             raise
+
+    def update_payment_details(
+        self,
+        db: Session,
+        building_id: int,
+        owner_id: int,
+        payment_data
+    ):
+        from app.models.building_model import Building
+
+        building = db.query(Building).filter(
+            Building.id == building_id,
+            Building.owner_id == owner_id
+        ).first()
+
+        if not building:
+            raise ValueError("Building not found or access denied.")
+
+        update_data = payment_data.model_dump(exclude_unset=True)
+
+        for field, value in update_data.items():
+            setattr(building, field, value)
+
+        db.commit()
+        db.refresh(building)
+
+        return {
+            "message": "Building payment details updated successfully",
+            "building_id": building.id,
+            "upi_mobile_number_1": building.upi_mobile_number_1,
+            "upi_account_name_1": building.upi_account_name_1,
+            "upi_id_1": building.upi_id_1,
+            "upi_mobile_number_2": building.upi_mobile_number_2,
+            "upi_account_name_2": building.upi_account_name_2,
+            "upi_id_2": building.upi_id_2,
+            "whatsapp_group_link": building.whatsapp_group_link
+        }
 
 building_service = BuildingService()

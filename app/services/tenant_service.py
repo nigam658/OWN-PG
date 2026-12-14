@@ -600,15 +600,41 @@ class TenantService:
                 "message": "Active bed allocation not found."
             }
 
+        # Find tenant's identity document
+        document = db.query(TenantDocument).filter(
+            TenantDocument.tenant_id == tenant_id,
+            TenantDocument.document_type == "identity_document"
+        ).first()
+
+        # Collect exact R2 file keys belonging to this tenant
+        image_keys = []
+
+        if tenant.profile_photo_key:
+            image_keys.append(tenant.profile_photo_key)
+
+        if document:
+            if document.front_file_key:
+                image_keys.append(document.front_file_key)
+
+            if document.back_file_key:
+                image_keys.append(document.back_file_key)
+
         try:
-            # Make tenant inactive
+            # Clear image references in database
+            tenant.profile_photo_key = None
+
+            if document:
+                document.front_file_key = None
+                document.back_file_key = None
+
+            # Mark tenant inactive
             tenant.status = TenantStatus.INACTIVE
 
-            # Mark allocation as checked out
+            # Check out bed allocation
             allocation.status = AllocationStatus.CHECKED_OUT
             allocation.actual_check_out_date = date.today()
 
-            # Commit both changes together
+            # Commit database changes
             db.commit()
 
             db.refresh(tenant)
@@ -618,13 +644,24 @@ class TenantService:
             db.rollback()
             raise
 
+        # Delete only the collected files from Cloudflare R2
+        failed_deletions = []
+
+        for file_key in image_keys:
+            try:
+                r2_storage_service.delete_file(file_key)
+            except Exception as error:
+                failed_deletions.append(file_key)
+                print(f"R2 deletion failed: {error}")
+
         return {
             "success": True,
             "message": "Tenant removed successfully.",
             "tenant": tenant,
-            "allocation": allocation
+            "allocation": allocation,
+            "images_deleted": len(image_keys) - len(failed_deletions),
+            "image_deletion_pending": bool(failed_deletions)
         }
-
     # Get current tenant information of a bed
     def get_bed_tenant(
         self,
